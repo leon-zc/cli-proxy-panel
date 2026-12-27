@@ -11,6 +11,7 @@
 
   const PERIOD = { '7d': 7 * DAY, fable: 7 * DAY, '5h': 5 * HOUR };
   const clamp = (value) => Math.min(100, Math.max(0, value));
+  const round = (value) => Math.round(value * 10) / 10;
   const num = (value) => (value === undefined || value === null || value === '' || !Number.isFinite(+value) ? null : +value);
   const time = (value) => Date.parse(String(value ?? '').replace(/(\.\d{3})\d+/, '$1')) || null;
 
@@ -42,15 +43,34 @@
     return Object.keys(windows).length ? { t, windows } : null;
   }
 
-  /** [percent left, next reset] at `t`, given the last known point. A passed reset means full again. */
+  /** [percent left, next reset] at `t`, given the last known point. A passed reset means full again.
+   *  A new 5-hour window opens at the next use, so its reset is unknown until then. */
   function stateAt([left, reset], id, t) {
     if (!reset || t < reset) return [left, reset];
+    if (id === '5h') return [100, null];
     return [100, reset + (Math.floor((t - reset) / PERIOD[id]) + 1) * PERIOD[id]];
   }
 
   /** History points [t, left, reset] of one account and window, oldest first. */
   const seriesOf = (samples, account, id) =>
     samples.filter((s) => s.a === account && s.w[id]).map((s) => [s.t, ...s.w[id]]).sort((a, b) => a[0] - b[0]);
+
+  /** Current limits of one account: stored history plus readings still in memory. */
+  function limitsOf(samples, account, readings, now) {
+    const limits = {};
+    const fresh = readings.filter(Boolean).sort((a, b) => a.t - b.t);
+    for (const id of Object.keys(PERIOD)) {
+      const series = seriesOf(samples, account, id);
+      for (const { t, windows } of fresh) {
+        if (windows[id] && t > (series.at(-1)?.[0] ?? 0)) series.push([t, round(windows[id][0]), windows[id][1]]);
+      }
+      if (!series.length) continue;
+      const [seen, ...last] = series.at(-1);
+      const [left, reset] = stateAt(last, id, now);
+      limits[id] = { left, reset, seen, series };
+    }
+    return limits;
+  }
 
   function valueAt(series, id, t) {
     let last = null;
@@ -72,29 +92,35 @@
     return total;
   }
 
-  /** Percent per hour for one account: measured, or the average since its window opened. */
+  /** Percent per hour for one account: measured over `ms`, or the average since its window opened. */
   function burnRate(series, id, hours, now) {
     const from = Math.max(now - hours * HOUR, series[0][0]);
     const last = series.at(-1);
-    if (last[0] - series[0][0] >= HOUR / 2 && last[0] > now - hours * HOUR) {
-      return { rate: drained(series, id, from, now) / ((now - from) / HOUR), measured: true };
-    }
+    const ms = last[0] - from;
+    if (ms >= HOUR / 2) return { rate: drained(series, id, from, last[0]) / (ms / HOUR), ms };
     const [left, reset] = stateAt([last[1], last[2]], id, now);
     const open = reset ? now - (reset - PERIOD[id]) : 0;
-    return { rate: open > 0 ? (100 - left) / Math.max(1, open / HOUR) : 0, measured: false };
+    return { rate: open > 0 ? (100 - left) / Math.max(1, open / HOUR) : 0, ms: null };
   }
 
   /** Pool forecast: the total burn is shared by the accounts that still have quota. */
   function forecast(accounts, id, rate, now, end) {
-    const state = accounts.map(({ left, reset }) => ({ left, reset }));
+    // Using quota opens a 5-hour window when none is open.
+    const state = accounts.map(({ left, reset }) => ({ left, reset: reset ?? (id === '5h' && rate > 0 ? now + PERIOD[id] : null) }));
     const sum = () => state.reduce((total, one) => total + one.left, 0);
     const points = [[now, sum()]];
-    let empty = null;
+    let empty = sum() < 1e-6 ? now : null;
     let t = now;
     while (t < end) {
       const resets = state.map((one) => one.reset).filter((reset) => reset && reset > t);
       const next = Math.min(end, t + PERIOD[id] / 168, ...resets);
       let todo = (rate * (next - t)) / HOUR;
+      const before = sum();
+      if (before > 1e-6 && todo >= before) {
+        const at = t + (before / rate) * HOUR;
+        points.push([at, 0]);
+        empty ??= at;
+      }
       for (let live; todo > 1e-9 && (live = state.filter((one) => one.left > 1e-9)).length; ) {
         const share = Math.min(todo / live.length, ...live.map((one) => one.left));
         live.forEach((one) => (one.left -= share));
@@ -102,7 +128,6 @@
       }
       t = next;
       points.push([t, sum()]);
-      if (empty === null && sum() < 1e-6) empty = t;
       const due = state.filter((one) => one.reset === t);
       due.forEach((one) => { one.left = 100; one.reset += PERIOD[id]; });
       if (due.length) points.push([t, sum()]);
@@ -127,11 +152,13 @@
   /** Keep a reading only when it says something new. Opaque account id, never a name or email. */
   function addSample(samples, account, reading, now) {
     const w = {};
-    for (const [id, [left, reset]] of Object.entries(reading.windows)) w[id] = [Math.round(left * 10) / 10, reset];
+    for (const [id, [left, reset]] of Object.entries(reading.windows)) w[id] = [round(left), reset];
     const mine = samples.filter((s) => s.a === account);
     const last = mine.at(-1);
     if (last && reading.t <= last.t) return samples;
-    const same = last && Object.keys(w).every((id) => last.w[id]?.[0] === w[id][0]);
+    // Two sources round the same reset differently, so allow a minute.
+    const near = (a, b) => a === b || (a && b && Math.abs(a - b) < 60e3);
+    const same = last && Object.keys(w).every((id) => last.w[id]?.[0] === w[id][0] && near(last.w[id][1], w[id][1]));
     if (same && reading.t - last.t < HOUR / 2) return samples;
     return [...samples, { a: account, t: reading.t, w }].filter((s) => s.t > now - KEEP).slice(-MAX_SAMPLES);
   }
@@ -140,7 +167,7 @@
     text.replace(/([^\s@]+)@([^\s@.]+)((?:\.[^\s@.]+)+)/g, (_, user, host, tld) => `${user[0]}•••@${host[0]}•••${tld.slice(tld.lastIndexOf('.'))}`);
 
   if (typeof window === 'undefined') {
-    globalThis.cppModel = { passive, claudeUsage, stateAt, drained, burnRate, forecast, recorded, addSample, maskEmails, HOUR, DAY };
+    globalThis.cppModel = { passive, claudeUsage, stateAt, limitsOf, drained, burnRate, forecast, recorded, addSample, maskEmails, HOUR, DAY };
     return;
   }
 
@@ -290,19 +317,10 @@
   const seg = (act, options, current) =>
     `<span class="seg">${options.map(([value, label]) => button(act, value, label, String(value) === String(current))).join('')}</span>`;
 
-  /** Newest known limits of a file, from history, so a reading survives a proxy restart. */
   function accountOf(file, samples, now) {
-    const windows = {};
-    let seen = 0;
-    for (const id of Object.keys(PERIOD)) {
-      const series = seriesOf(samples, file.auth_index, id);
-      if (!series.length) continue;
-      const last = series.at(-1);
-      const [left, reset] = stateAt([last[1], last[2]], id, now);
-      windows[id] = { left, reset, series };
-      seen = Math.max(seen, last[0]);
-    }
-    return { file, windows, seen, live: live.get(file.auth_index) };
+    const state = live.get(file.auth_index);
+    const recent = state?.windows ? { t: state.seen, windows: state.windows } : null;
+    return { file, windows: limitsOf(samples, file.auth_index, [passive(file), recent], now), live: state };
   }
 
   function chart(id, line, future, max, now, from, end) {
@@ -343,7 +361,8 @@
     const total = (key) => accounts.reduce((sum, one) => sum + (one.windows[key]?.left ?? 0), 0);
     const burns = known.map((one) => burnRate(one.windows[id].series, id, ui.hours, now));
     const burn = burns.reduce((sum, one) => sum + one.rate, 0);
-    const measured = burns.every((one) => one.measured);
+    const [least, most] = [Math.min(...burns.map((one) => one.ms ?? 0)), Math.max(...burns.map((one) => one.ms ?? 0))];
+    const over = span(least) === span(most) ? span(most) : `${span(least)} to ${span(most)}`;
     const [past, ahead] = id === '5h' ? [12 * HOUR, DAY] : [4 * DAY, 10 * DAY];
     const [from, end, max] = [now - past, now + ahead, known.length * 100];
     const states = known.map((one) => one.windows[id]);
@@ -368,26 +387,28 @@
     const missing = accounts.length - known.length;
     return `<section class="card">${head}<span class="push seg">${ids.map((key) => button('window', key, `${WINDOWS[key]} <span class="muted">${pct(total(key))}</span>`, key === id)).join('')}</span></div>
       <div class="row"><span><span class="big">${pct(total(id))}</span> <span class="muted">of ${max}%${missing ? ` · ${missing} without data` : ''}</span></span>
-      <div class="stats"><div><span class="muted">Pool empty</span>${empty ? moment(empty) : id === '5h' ? 'Not in 24 hours' : 'Not in 10 days'}</div>
+      <div class="stats"><div><span class="muted">Pool empty</span>${empty === now ? 'Now' : empty ? moment(empty) : id === '5h' ? 'Not in 24 hours' : 'Not in 10 days'}</div>
       <div><span class="muted">Next reset</span>${resets.length ? `+${pct(100 - resets[0].left)} · ${moment(resets[0].reset)}` : '–'}</div>
-      <div><span class="muted">${measured ? `Burn, last ${ui.hours}h` : 'Burn, average (little history)'}</span>${rateText(burn)}</div></div></div>
+      <div><span class="muted">${least ? `Burn, measured over ${over}` : 'Burn, average (little history)'}</span>${rateText(burn)}</div></div></div>
       ${chart(id, line, future, top, now, from, end)}</section>`;
   }
 
-  function meter(window, now) {
+  const ago = (ms) => (ms < 60e3 ? 'just now' : `${span(ms)} ago`);
+
+  function meter(id, window, now) {
     if (!window) return '<span class="muted">–</span>';
-    return `${pct(window.left)} left<div class="bar"><i style="width:${window.left}%"></i></div><small>${window.reset ? `Resets in ${span(window.reset - now)}` : 'No reset time'}</small>`;
+    return `${pct(window.left)} left<div class="bar"><i style="width:${window.left}%"></i></div><small>${window.reset ? `Resets in ${span(window.reset - now)}` : id === '5h' ? 'No window open' : 'No reset time'}</small><small>Measured ${ago(now - window.seen)}</small>`;
   }
 
   function table(accounts, now) {
     const ids = ['7d', 'fable', '5h'].filter((id) => accounts.some((one) => one.windows[id]));
-    const rows = accounts.map(({ file, windows, seen, live: state }) => {
+    const rows = accounts.map(({ file, windows, live: state }) => {
       const name = file.note || file.email || file.name;
-      const status = file.disabled ? 'disabled' : seen ? (now - seen < 60e3 ? 'just now' : `${span(now - seen)} ago`) : 'no data yet';
+      const status = file.disabled ? ' · disabled' : Object.keys(windows).length ? '' : ' · no data yet';
       const count = state?.resets?.reduce((sum, one) => sum + one.resets_left, 0);
       const ends = state?.resets?.map((one) => time(one.ends_at)).filter(Boolean).sort((a, b) => a - b)[0];
-      return `<tr><td><span class="name">${esc(ui.emails ? name : maskEmails(name))}</span><small>Claude · ${status}</small>${state?.error ? `<small class="alert">Refresh failed: ${esc(state.error)}</small>` : ''}</td>
-        ${ids.map((id) => `<td data-label="${COLUMNS[id]}">${meter(windows[id], now)}</td>`).join('')}
+      return `<tr><td><span class="name">${esc(ui.emails ? name : maskEmails(name))}</span><small>Claude${status}</small>${state?.error ? `<small class="alert">Refresh failed: ${esc(state.error)}</small>` : ''}</td>
+        ${ids.map((id) => `<td data-label="${COLUMNS[id]}">${meter(id, windows[id], now)}</td>`).join('')}
         <td data-label="Resets">${state?.resets ? `${count} left${ends ? `<small>Expires in ${span(ends - now)}</small>` : ''}` : '<span class="muted">–</span>'}</td>
         <td>${button('one', file.auth_index, '↻', undefined, `aria-label="Refresh this account" title="Refresh this account" ${busy || file.disabled ? 'disabled' : ''}`)}</td></tr>`;
     });
@@ -398,7 +419,7 @@
   function page(now) {
     const samples = loadSamples();
     const accounts = files.map((file) => accountOf(file, samples, now));
-    const loaded = accounts.filter((one) => one.seen).length;
+    const loaded = accounts.filter((one) => Object.keys(one.windows).length).length;
     const active = accounts.filter((one) => !one.file.disabled);
     return `<header class="row"><h1>Quota Management</h1><span class="muted">${files.length} credentials · ${loaded} loaded</span>
       <span class="push row">${button('official', '', 'Official view', undefined, 'class="soft" title="Original cards, with the reset buttons"')}${button('emails', '', ui.emails ? 'Hide emails' : 'Show emails', undefined, 'class="soft"')}${button('all', '', busy ? 'Refreshing…' : '↻ Refresh', undefined, `class="solid" ${busy ? 'disabled' : ''}`)}</span></header>

@@ -150,7 +150,8 @@ try {
   await until('THEME: active menu item', "getComputedStyle(document.querySelector('.nav-item.active')).backgroundColor === 'rgb(31, 31, 31)'");
 
   let shown = await page(text);
-  for (const part of ['159%', 'of 200%', '2 accounts', '68% left', '91% left', '82% left', '1 left', '2 left', 'Resets in 2d 9h', 'Burn, last 3h']) assert.ok(shown.includes(part), `quota page misses "${part}":\n${shown}`);
+  for (const part of ['159%', 'of 200%', '2 accounts', '68% left', '91% left', '82% left', '1 left', '2 left', 'Resets in 2d 9h', 'Burn, measured over']) assert.ok(shown.includes(part), `quota page misses "${part}":\n${shown}`);
+  assert.equal(shown.split('just now').length - 1, 6, 'every limit shows its own time');
   assert.ok(!shown.includes('example'), 'emails must be hidden by default');
   assert.equal(await page("document.querySelectorAll('#cpp-quota svg.chart').length"), 1);
   assert.ok(await page("!document.querySelector('#cpp-quota svg.chart').outerHTML.match(/NaN|undefined|Infinity/)"), 'chart has broken numbers');
@@ -203,6 +204,6 @@ try {
   await new Promise((done) => { chrome.on('exit', done); chrome.kill('SIGKILL'); });
   server.close();
   socket.close();
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 process.exit(0);
