@@ -1,0 +1,83 @@
+/* Shell theme: based on src/styles/fork.scss of github.com/akhial/Cli-Proxy-API-Management-Center (MIT). */
+[data-theme='dark'] {
+  --bg-secondary: #000; --bg-primary: #0e0e0e; --bg-tertiary: #1f1f1f; --bg-hover: #262626; --bg-quinary: #080808;
+  --sidebar-bg: #000; --floating-surface: #171717; --floating-shadow: 0 14px 30px rgb(0 0 0 / .6);
+  --text-primary: #f5f5f5; --text-secondary: #c4c4c4; --text-tertiary: #8f8f8f; --text-quaternary: #5e5e5e;
+  --border-color: #262626; --border-primary: #333; --border-hover: #444;
+  --primary-color: #f5f5f5; --primary-hover: #fff; --primary-active: #ddd;
+  --primary-solid: #f5f5f5; --primary-solid-hover: #fff; --primary-contrast: #0a0a0a;
+}
+:root { --sidebar-panel-width: 222px; }
+.top-gradient-blur { display: none; }
+.main-header .header-actions { border: 0; background: var(--bg-secondary); box-shadow: none; backdrop-filter: none; }
+@media (min-width: 769px) { .main-header .header-actions { top: 10px; } }
+.app-shell .sidebar { background: var(--bg-secondary); border-right: 0; padding: 16px 13px; }
+.app-shell .sidebar .sidebar-header { border-bottom: 0; margin-bottom: 11px; }
+.app-shell .sidebar .nav-group-label { display: none; }
+.app-shell .sidebar .nav-section { gap: 14px; }
+.app-shell .sidebar .nav-group { gap: 3px; }
+.app-shell .sidebar .nav-item { min-height: 34px; border: 0; border-radius: 8px; color: var(--text-secondary); font-size: 14px; font-weight: 400; transform: none; }
+.app-shell .sidebar .nav-item.active { background: var(--bg-tertiary); box-shadow: none; color: var(--text-primary); font-weight: 500; }
+.app-shell .sidebar .nav-item.active .nav-icon { color: var(--text-primary); }
+.app-shell .sidebar .nav-item .nav-badge { background: none; color: var(--text-tertiary); font-weight: 400; }
+
+/* Neutral brand: a small gauge and "cli proxy". */
+.sidebar-brand-logo { box-sizing: border-box; width: 30px; height: 30px; padding-left: 30px; border-radius: 8px;
+  background: #1c1c1c center / 20px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 17a8.5 8.5 0 1 1 16 0' stroke='%23f5f5f5'/%3E%3Cpath d='M12 14l4-5' stroke='%23e08763'/%3E%3C/svg%3E"); }
+.sidebar-brand-title { font-size: 0 !important; }
+.sidebar-brand-title::after { content: 'cli proxy'; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+
+/* Quota page. The official page is hidden only while ours is on screen. Not with display: none:
+   its animations crash the whole app when their element has no box. */
+html.cpp-on .main-content { position: relative; }
+html.cpp-on .main-content > :not(#cpp-quota) { position: absolute !important; inset: 0 0 auto; height: 0 !important; min-height: 0 !important; overflow: hidden !important; visibility: hidden !important; }
+html.cpp-on .main-content > :not(#cpp-quota) * { visibility: hidden !important; }
+#cpp-quota { color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums; width: 100%; max-width: 1240px; }
+#cpp-quota[hidden] { display: none; }
+#cpp-quota button, #cpp-quota select { font: inherit; color: inherit; cursor: pointer; border: 0; border-radius: 8px; background: none; min-height: 34px; padding: 0 11px; }
+#cpp-quota select { background: var(--bg-tertiary); }
+#cpp-quota option { background: var(--bg-primary); }
+#cpp-quota :is(button, select):focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+#cpp-quota button:hover { background: var(--bg-hover); }
+#cpp-quota button:disabled { opacity: .5; cursor: default; }
+#cpp-quota .muted { color: var(--text-tertiary); }
+#cpp-quota .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#cpp-quota .push { margin-left: auto; }
+#cpp-quota header { margin-bottom: 14px; }
+#cpp-quota h1 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 0 6px 0 0; }
+#cpp-quota h2 { font-size: 15px; font-weight: 600; margin: 0; }
+#cpp-quota .soft { background: var(--bg-tertiary); }
+#cpp-quota button.solid { background: var(--primary-solid); color: var(--primary-contrast); font-weight: 500; }
+#cpp-quota .seg { display: inline-flex; background: var(--bg-primary); border-radius: 10px; padding: 2px; }
+#cpp-quota [aria-pressed='true'] { background: var(--bg-tertiary); font-weight: 500; }
+#cpp-quota .tools { margin: 10px 0 16px; }
+#cpp-quota .card { background: var(--bg-primary); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+#cpp-quota .big { font-size: 38px; line-height: 1.15; font-weight: 600; letter-spacing: -.03em; }
+#cpp-quota .stats { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-left: auto; }
+#cpp-quota .stats div { display: grid; gap: 2px; }
+#cpp-quota .stats span { font-size: 12px; }
+#cpp-quota .icon { width: 17px; height: 17px; flex: none; }
+#cpp-quota svg.chart { display: block; width: 100%; height: auto; margin-top: 10px; overflow: visible; }
+#cpp-quota svg.chart text { fill: var(--text-tertiary); font-size: 11.5px; }
+#cpp-quota .grid { stroke: var(--border-color); }
+#cpp-quota .now { stroke: var(--text-tertiary); }
+#cpp-quota table { width: 100%; border-collapse: collapse; }
+#cpp-quota th { text-align: left; font-weight: 400; font-size: 12.5px; color: var(--text-tertiary); padding: 4px 16px 8px 0; }
+#cpp-quota td { padding: 13px 16px 13px 0; border-top: 1px solid var(--border-color); vertical-align: top; }
+#cpp-quota td:last-child, #cpp-quota th:last-child { padding-right: 0; text-align: right; }
+#cpp-quota td small { display: block; margin-top: 5px; font-size: 12.5px; color: var(--text-tertiary); }
+#cpp-quota .name { font-weight: 500; overflow-wrap: anywhere; }
+#cpp-quota .bar { height: 5px; margin-top: 7px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
+#cpp-quota .bar i { display: block; height: 100%; background: var(--text-primary); }
+#cpp-quota .alert { color: var(--error-color); }
+
+@media (max-width: 768px) {
+  #cpp-quota button, #cpp-quota select { min-height: 44px; }
+  #cpp-quota .card { padding: 14px; }
+  #cpp-quota .stats { margin-left: 0; width: 100%; }
+  #cpp-quota thead { display: none; }
+  #cpp-quota tr { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; padding: 14px 0; border-top: 1px solid var(--border-color); }
+  #cpp-quota td, #cpp-quota td:last-child { padding: 0; border: 0; text-align: left; }
+  #cpp-quota td:first-child { grid-column: 1 / -1; }
+  #cpp-quota td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--text-tertiary); margin-bottom: 3px; }
+}
