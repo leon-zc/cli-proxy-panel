@@ -14,7 +14,6 @@ A thin wrapper around the official [CLI Proxy API Management Center](https://git
 2. Look at `dist/shots/`.
 3. Commit and push. Then make the release, with `n` starting at 1 for each official version:
    `gh release create v<official version>-<n> dist/management.html dist/management.html.sha256 --target main --notes-file dist/management.html.sha256`
-   CI repeats the build and the tests. Its sha256 must be the same as in the release.
 4. Put the new release URL and sha256 in the compose file of the proxy. Nothing changes on the proxy before a person does that.
 
 ## Security rules
